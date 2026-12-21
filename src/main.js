@@ -17,6 +17,8 @@ const slidersEl = document.getElementById('sliders-container');
 const abBtn = document.getElementById('btn-ab');
 const muteBtn = document.getElementById('btn-mute');
 const copyBtn = document.getElementById('btn-copy');
+const randBtn = document.getElementById('btn-rand');
+const slowButtons = Array.from(document.querySelectorAll('[data-timescale]'));
 
 let activePreset = 'crunchy_arcade';
 
@@ -114,6 +116,26 @@ abBtn.addEventListener('click', () => {
   updateAbButton();
 });
 
+slowButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    engine.timeScale = Number(btn.dataset.timescale);
+    slowButtons.forEach((b) => b.classList.toggle('active', b === btn));
+  });
+});
+
+randBtn.addEventListener('click', () => {
+  engine.rawMode = false;
+  activePreset = null;
+  for (const def of PARAM_DEFS) {
+    const steps = Math.round((def.max - def.min) / def.step);
+    const picked = def.min + Math.floor(Math.random() * (steps + 1)) * def.step;
+    engine.params[def.key] = Number(picked.toFixed(2));
+  }
+  updateAbButton();
+  buildPresets();
+  buildSliders();
+});
+
 muteBtn.addEventListener('click', () => {
   synth.muted = !synth.muted;
   muteBtn.textContent = synth.muted ? 'Audio: Off' : 'Audio: On';
@@ -132,7 +154,6 @@ copyBtn.addEventListener('click', async () => {
   }
 });
 
-// Canvas pointer interactions
 canvas.addEventListener('pointerdown', (evt) => {
   synth.ensureContext();
   const rect = canvas.getBoundingClientRect();
@@ -152,7 +173,6 @@ canvas.addEventListener('pointermove', (evt) => {
   engine.lantern.targetY = ((evt.clientY - rect.top) / rect.height) * engine.height;
 });
 
-// Keyboard interactions
 window.addEventListener('keydown', (evt) => {
   if (evt.code === 'Tab') {
     evt.preventDefault();
@@ -182,7 +202,6 @@ window.addEventListener('keyup', (evt) => {
   if (evt.code === 'ArrowUp' || evt.code === 'KeyW') engine.input.up = false;
 });
 
-// Main loop
 let lastTs = performance.now();
 function loop(ts) {
   const dt = Math.min(0.05, (ts - lastTs) / 1000);
@@ -197,6 +216,8 @@ function loop(ts) {
     else if (ev.type === 'land') synth.playLand(engine.params, engine.rawMode);
     else if (ev.type === 'anvil') synth.playAnvil(engine.params, engine.rawMode);
     else if (ev.type === 'lantern') synth.playLanternFlare(engine.params, engine.rawMode);
+    else if (ev.type === 'coin') synth.playCoin(engine.params, ev.streak, engine.rawMode);
+    else if (ev.type === 'chest') synth.playChestOpen(engine.params, engine.rawMode);
   }
 
   renderer.render(engine);

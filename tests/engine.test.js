@@ -54,3 +54,30 @@ test('Cave Lantern flares and tracks target coordinates smoothly', () => {
   assert.ok(engine.lantern.x > 500);
   assert.ok(engine.lantern.flare < 1.0);
 });
+
+test('Relic Chest opens with shockwave, popups, particles, and toggles closed', () => {
+  const engine = new JuiceEngine();
+  engine.setToy('chest');
+  engine.triggerAction();
+  assert.equal(engine.chest.open, true);
+  assert.equal(engine.chest.opens, 1);
+  assert.ok(engine.shockwaves.length > 0);
+  assert.ok(engine.popups.length > 0);
+  assert.ok(engine.particles.length > 0);
+
+  engine.triggerAction();
+  assert.equal(engine.chest.open, false);
+});
+
+test('Forge Anvil rewards sweet-spot strikes and respects slow-mo timeScale', () => {
+  const engine = new JuiceEngine();
+  engine.setToy('anvil');
+  engine.anvil.heat = 0.75; // inside 65-90% sweet spot
+  engine.triggerAction();
+  assert.equal(engine.anvil.perfects, 1);
+
+  engine.timeScale = 0.25;
+  const before = engine.time;
+  engine.step(0.04);
+  assert.ok(Math.abs(engine.time - before - 0.01) < 1e-6);
+});

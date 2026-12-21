@@ -110,6 +110,11 @@ export const TOYS = [
   {
     id: 'anvil',
     name: 'Forge Anvil',
-    hint: 'Click or press Space to hammer glowing hot steel on the anvil.',
+    hint: 'Click or press Space to hammer hot steel. Hit inside the golden heat sweet-spot for a PERFECT strike!',
+  },
+  {
+    id: 'chest',
+    name: 'Relic Chest',
+    hint: 'Click or press Space to burst open the relic chest (or reset it) with coin physics and fanfare.',
   },
 ];

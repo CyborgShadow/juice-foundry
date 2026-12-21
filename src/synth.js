@@ -140,6 +140,57 @@ export class FoleySynth {
     this.noiseBurst(ctx, now, 0.22, rawMode ? 450 : 750 * params.audioPitch, 0.12);
   }
 
+  playCoin(params, streak = 1, rawMode = false) {
+    const ctx = this.ensureContext();
+    this.lastImpulse = rawMode ? 0.18 : 0.68;
+    if (!ctx || this.muted) return;
+    const now = ctx.currentTime;
+    const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5];
+    const base = scale[(streak - 1) % scale.length] * (rawMode ? 1 : params.audioPitch);
+    [base, base * 1.5].forEach((f, i) => {
+      const t = now + i * 0.055;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(rawMode ? 0.06 : 0.12, t);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + (rawMode ? 0.1 : 0.28));
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  }
+
+  playChestOpen(params, rawMode = false) {
+    const ctx = this.ensureContext();
+    this.lastImpulse = rawMode ? 0.25 : 1.0;
+    if (!ctx || this.muted) return;
+    const now = ctx.currentTime;
+    const pitch = rawMode ? 1 : params.audioPitch;
+    const bright = rawMode ? 0.05 : params.harmonicBright / 100;
+
+    // Lid latch pop
+    this.noiseBurst(ctx, now, 0.09, 680, rawMode ? 0.06 : 0.14);
+    if (rawMode) return;
+
+    // Rising harp/bell treasure arpeggio
+    const notes = [392.0, 493.88, 587.33, 783.99, 987.77];
+    notes.forEach((f, idx) => {
+      const t = now + 0.04 + idx * 0.065;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f * pitch, t);
+      g.gain.setValueAtTime(0.09 * (0.45 + bright * 0.75), t);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.75);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.8);
+    });
+  }
+
   noiseBurst(ctx, now, duration, cutoffHz, volume) {
     const len = Math.max(1, Math.floor(ctx.sampleRate * duration));
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);

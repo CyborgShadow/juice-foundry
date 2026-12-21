@@ -6,6 +6,7 @@ export class JuiceEngine {
     this.height = 460;
     this.toy = 'pickaxe';
     this.rawMode = false;
+    this.timeScale = 1.0; // 1.0, 0.5, 0.25 slow-mo inspector
     this.params = { ...PRESETS.crunchy_arcade.params };
 
     // Camera & feel state
@@ -17,12 +18,13 @@ export class JuiceEngine {
     this.zoom = 1;
     this.flashAlpha = 0;
     this.particles = [];
-    this.telemetry = []; // { shake, hitstop, impulse }
+    this.shockwaves = []; // { x, y, r, maxR, color, alpha }
+    this.popups = []; // { x, y, vy, text, color, life, maxLife, scale }
+    this.telemetry = [];
 
     // Toy 1: Pickaxe
     this.pickaxe = {
       swingAngle: -0.9,
-      swingVel: 0,
       oreHp: 5,
       oreMaxHp: 5,
       oreScaleX: 1,
@@ -42,7 +44,14 @@ export class JuiceEngine {
       vx: 0,
       vy: 0,
       flare: 0,
-      motes: Array.from({ length: 34 }, (_, i) => ({
+      runes: [
+        { x: 145, y: 150, glyph: '◈' },
+        { x: 315, y: 118, glyph: '✦' },
+        { x: 565, y: 140, glyph: '⟐' },
+        { x: 720, y: 175, glyph: '✧' },
+        { x: 470, y: 310, glyph: '◇' },
+      ],
+      motes: Array.from({ length: 38 }, (_, i) => ({
         x: (i * 97) % 860,
         y: (i * 61) % 460,
         phase: i * 0.7,
@@ -50,7 +59,7 @@ export class JuiceEngine {
       })),
     };
 
-    // Toy 3: Spring Jump
+    // Toy 3: Spring Jump (with platforms + respawning coins + jump buffer)
     this.jumper = {
       x: 430,
       y: 340,
@@ -58,19 +67,42 @@ export class JuiceEngine {
       vy: 0,
       grounded: true,
       coyoteTimer: 0,
+      jumpBuffer: 0,
       scaleX: 1,
       scaleY: 1,
       facing: 1,
       trail: [],
+      coinsCollected: 0,
+      platforms: [
+        { x: 185, y: 280, w: 150, h: 16 },
+        { x: 525, y: 245, w: 150, h: 16 },
+      ],
+      coins: [
+        { x: 260, y: 235, taken: false, respawn: 0 },
+        { x: 430, y: 175, taken: false, respawn: 0 },
+        { x: 600, y: 200, taken: false, respawn: 0 },
+      ],
     };
 
-    // Toy 4: Forge Anvil
+    // Toy 4: Forge Anvil (with heat sweet-spot)
     this.anvil = {
       hammerAngle: -1.1,
-      heat: 0.65,
+      heat: 0.72,
       ingotScaleX: 1,
       ingotScaleY: 1,
       strikes: 0,
+      perfects: 0,
+    };
+
+    // Toy 5: Relic Chest
+    this.chest = {
+      open: false,
+      lidAngle: 0,
+      scaleX: 1,
+      scaleY: 1,
+      relicY: 290,
+      relicAlpha: 0,
+      opens: 0,
     };
 
     this.input = { left: false, right: false, up: false };
@@ -90,10 +122,22 @@ export class JuiceEngine {
   setToy(toyId) {
     this.toy = toyId;
     this.particles = [];
+    this.shockwaves = [];
+    this.popups = [];
     this.hitstopTimer = 0;
     this.shakeMag = 0;
     this.zoom = 1;
     this.flashAlpha = 0;
+  }
+
+  addShockwave(x, y, maxR = 120, color = '#6ee7ff') {
+    if (this.rawMode) return;
+    this.shockwaves.push({ x, y, r: 10, maxR, color, alpha: 0.9 });
+  }
+
+  addPopup(x, y, text, color = '#fff2b2') {
+    if (this.rawMode) return;
+    this.popups.push({ x, y, vy: -75, text, color, life: 0.75, maxLife: 0.75, scale: 1.35 });
   }
 
   spawnParticles(x, y, count, palette, speedRange = [90, 320], gravity = 520, lifeRange = [0.3, 0.75]) {
@@ -110,7 +154,7 @@ export class JuiceEngine {
         gravity,
         life: lifeRange[0] + Math.random() * (lifeRange[1] - lifeRange[0]),
         maxLife: lifeRange[1],
-        bounce: 0.45,
+        bounce: 0.52,
       });
     }
   }
@@ -144,11 +188,19 @@ export class JuiceEngine {
 
       const count = Math.round(p.particleCount * mult);
       this.spawnParticles(505, 255, count, ['#7ce8ff', '#b9f5ff', '#f7d070', '#9aa6b2']);
+      this.addShockwave(505, 255, broken ? 175 : 95, broken ? '#ffd166' : '#7ce8ff');
+      this.addPopup(
+        515 + (Math.random() * 24 - 12),
+        205,
+        broken ? 'SHATTER!' : this.pickaxe.combo >= 4 ? `CRIT x${this.pickaxe.combo}` : '-1',
+        broken ? '#ffd166' : '#8ef0ff'
+      );
       this.soundEvents.push({ type: 'pickaxe', combo: this.pickaxe.combo });
     } else if (this.toy === 'lantern') {
       this.lantern.flare = 1.0;
       this.shakeMag = Math.max(this.shakeMag, p.cameraShake * 0.35);
       this.flashAlpha = Math.min(0.65, (p.flashGlow / 100) * 0.45);
+      this.addShockwave(this.lantern.x, this.lantern.y, 130, '#ffd87a');
       this.spawnParticles(
         this.lantern.x,
         this.lantern.y,
@@ -160,57 +212,101 @@ export class JuiceEngine {
       );
       this.soundEvents.push({ type: 'lantern' });
     } else if (this.toy === 'jump') {
-      if (this.jumper.grounded || this.jumper.coyoteTimer > 0) {
-        this.jumper.vy = -510;
-        this.jumper.grounded = false;
-        this.jumper.coyoteTimer = 0;
-        const sq = p.squashAmount / 100;
-        this.jumper.scaleX = Math.max(0.62, 1 - sq * 0.85);
-        this.jumper.scaleY = 1 + sq * 1.1;
-        this.zoom = 1 + (p.zoomPunch / 100) * 0.45;
-        this.spawnParticles(
-          this.jumper.x,
-          this.jumper.y + 24,
-          Math.round(p.particleCount * 0.45),
-          ['#d8d2c5', '#b8b0a0', '#f4d58d'],
-          [40, 140],
-          240,
-          [0.2, 0.5]
-        );
-        this.soundEvents.push({ type: 'jump' });
-      }
+      this.jumper.jumpBuffer = 0.14;
+      this.tryExecuteJump();
     } else if (this.toy === 'anvil') {
       this.anvil.hammerAngle = 0.15;
-      this.anvil.heat = Math.min(1, this.anvil.heat + 0.32);
+      const isPerfect = this.anvil.heat >= 0.65 && this.anvil.heat <= 0.9;
+      if (isPerfect) this.anvil.perfects += 1;
+      this.anvil.heat = Math.min(1, this.anvil.heat + 0.24);
       this.anvil.strikes += 1;
 
-      this.hitstopTimer = p.hitstopMs / 1000;
-      this.shakeMag = Math.max(this.shakeMag, p.cameraShake * 1.15);
-      this.zoom = 1 + (p.zoomPunch / 100) * 1.1;
-      this.flashAlpha = Math.min(1, (p.flashGlow / 100) * 0.9);
-      const sq = p.squashAmount / 100;
+      const mult = isPerfect ? 1.35 : 1.0;
+      this.hitstopTimer = (p.hitstopMs / 1000) * mult;
+      this.shakeMag = Math.max(this.shakeMag, p.cameraShake * 1.15 * mult);
+      this.zoom = 1 + (p.zoomPunch / 100) * 1.1 * mult;
+      this.flashAlpha = Math.min(1, (p.flashGlow / 100) * (isPerfect ? 1.15 : 0.85));
+      const sq = (p.squashAmount / 100) * mult;
       this.anvil.ingotScaleX = 1 + sq * 1.15;
       this.anvil.ingotScaleY = Math.max(0.5, 1 - sq * 0.9);
 
       this.spawnParticles(
         440,
         282,
-        Math.round(p.particleCount * 1.2),
+        Math.round(p.particleCount * 1.2 * mult),
         ['#fff4b8', '#ffbb4a', '#ff6e30', '#ffe27a'],
-        [130, 420],
+        [130, 440],
         640,
-        [0.25, 0.7]
+        [0.25, 0.72]
       );
+      this.addShockwave(440, 282, isPerfect ? 165 : 100, isPerfect ? '#ffe27a' : '#ff8c42');
+      this.addPopup(440, 235, isPerfect ? 'PERFECT FORGE!' : 'CLANG!', isPerfect ? '#ffe27a' : '#ffad66');
       this.soundEvents.push({ type: 'anvil' });
+    } else if (this.toy === 'chest') {
+      if (this.chest.open) {
+        this.chest.open = false;
+        this.chest.lidAngle = 0;
+        this.chest.relicAlpha = 0;
+        this.chest.relicY = 290;
+        return;
+      }
+      this.chest.open = true;
+      this.chest.opens += 1;
+      this.chest.relicY = 295;
+      this.chest.relicAlpha = 1;
+      this.hitstopTimer = (p.hitstopMs / 1000) * 1.2;
+      this.shakeMag = Math.max(this.shakeMag, p.cameraShake * 1.1);
+      this.zoom = 1 + (p.zoomPunch / 100) * 1.2;
+      this.flashAlpha = Math.min(1, (p.flashGlow / 100) * 1.1);
+
+      const sq = p.squashAmount / 100;
+      this.chest.scaleX = 1 + sq * 1.1;
+      this.chest.scaleY = Math.max(0.55, 1 - sq * 0.85);
+
+      this.spawnParticles(
+        430,
+        275,
+        Math.round(p.particleCount * 1.4),
+        ['#ffe066', '#ffd166', '#6ee7ff', '#7ef2b8'],
+        [120, 380],
+        580,
+        [0.4, 0.95]
+      );
+      this.addShockwave(430, 275, 180, '#ffe066');
+      this.addPopup(430, 210, 'ARTIFACT FOUND!', '#7ef2b8');
+      this.soundEvents.push({ type: 'chest' });
+    }
+  }
+
+  tryExecuteJump() {
+    const p = this.activeParams;
+    if (this.jumper.grounded || this.jumper.coyoteTimer > 0) {
+      this.jumper.vy = -530;
+      this.jumper.grounded = false;
+      this.jumper.coyoteTimer = 0;
+      this.jumper.jumpBuffer = 0;
+      const sq = p.squashAmount / 100;
+      this.jumper.scaleX = Math.max(0.62, 1 - sq * 0.85);
+      this.jumper.scaleY = 1 + sq * 1.1;
+      this.zoom = 1 + (p.zoomPunch / 100) * 0.45;
+      this.spawnParticles(
+        this.jumper.x,
+        this.jumper.y + 24,
+        Math.round(p.particleCount * 0.45),
+        ['#d8d2c5', '#b8b0a0', '#f4d58d'],
+        [40, 140],
+        240,
+        [0.2, 0.5]
+      );
+      this.soundEvents.push({ type: 'jump' });
     }
   }
 
   step(rawDt) {
-    const dt = Math.min(0.05, rawDt);
+    const dt = Math.min(0.05, rawDt) * this.timeScale;
     this.time += dt;
     const p = this.activeParams;
 
-    // Telemetry sample
     this.telemetry.push({
       shake: Math.min(1, this.shakeMag / 28),
       hitstop: this.hitstopTimer > 0 ? 1 : 0,
@@ -218,7 +314,6 @@ export class JuiceEngine {
     });
     if (this.telemetry.length > 110) this.telemetry.shift();
 
-    // Hitstop freeze frame (camera shake still buzzes slightly for tactile grit)
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
       this.shakeX = (Math.random() * 2 - 1) * this.shakeMag * 0.7;
@@ -226,7 +321,6 @@ export class JuiceEngine {
       return;
     }
 
-    // Decay camera shake, zoom, flash
     this.shakeMag *= Math.pow(0.0008, dt);
     if (this.shakeMag < 0.2) this.shakeMag = 0;
     this.shakeX = (Math.random() * 2 - 1) * this.shakeMag;
@@ -234,7 +328,23 @@ export class JuiceEngine {
     this.zoom += (1 - this.zoom) * Math.min(1, dt * 14);
     this.flashAlpha = Math.max(0, this.flashAlpha - dt * 3.8);
 
-    // Update particles
+    // Shockwaves & popups
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i];
+      sw.r += dt * 360;
+      sw.alpha = Math.max(0, 1 - sw.r / sw.maxR);
+      if (sw.r >= sw.maxR) this.shockwaves.splice(i, 1);
+    }
+    for (let i = this.popups.length - 1; i >= 0; i--) {
+      const pop = this.popups[i];
+      pop.life -= dt;
+      pop.y += pop.vy * dt;
+      pop.vy *= Math.pow(0.08, dt);
+      pop.scale += (1 - pop.scale) * Math.min(1, dt * 16);
+      if (pop.life <= 0) this.popups.splice(i, 1);
+    }
+
+    // Particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life -= dt;
@@ -245,14 +355,13 @@ export class JuiceEngine {
       pt.vy += pt.gravity * dt;
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
-      if (pt.y > 382 && pt.gravity > 0) {
-        pt.y = 382;
+      if (pt.y > 366 && pt.gravity > 0) {
+        pt.y = 366;
         pt.vy = -pt.vy * pt.bounce;
         pt.vx *= 0.78;
       }
     }
 
-    // Toy updates
     if (this.toy === 'pickaxe') {
       this.pickaxe.swingAngle += (-0.9 - this.pickaxe.swingAngle) * Math.min(1, dt * 11);
       this.pickaxe.oreScaleX += (1 - this.pickaxe.oreScaleX) * Math.min(1, dt * 15);
@@ -276,26 +385,39 @@ export class JuiceEngine {
       this.lantern.y += this.lantern.vy * dt;
       this.lantern.flare = Math.max(0, this.lantern.flare - dt * 2.2);
     } else if (this.toy === 'jump') {
+      const jm = this.jumper;
       const move = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
-      if (move !== 0) this.jumper.facing = move;
-      this.jumper.vx += (move * 290 - this.jumper.vx) * Math.min(1, dt * 14);
-      this.jumper.x = Math.max(70, Math.min(this.width - 70, this.jumper.x + this.jumper.vx * dt));
+      if (move !== 0) jm.facing = move;
+      jm.vx += (move * 295 - jm.vx) * Math.min(1, dt * 14);
+      jm.x = Math.max(70, Math.min(this.width - 70, jm.x + jm.vx * dt));
 
-      // Apex hang-time gravity modulation when juiced
-      const nearApex = !this.jumper.grounded && Math.abs(this.jumper.vy) < 95;
-      const gravity = nearApex && !this.rawMode ? 880 : 1420;
-      this.jumper.vy += gravity * dt;
-      this.jumper.y += this.jumper.vy * dt;
+      const prevY = jm.y;
+      const nearApex = !jm.grounded && Math.abs(jm.vy) < 95;
+      const gravity = nearApex && !this.rawMode ? 860 : 1420;
+      jm.vy += gravity * dt;
+      jm.y += jm.vy * dt;
 
-      if (this.jumper.y >= 340) {
-        if (!this.jumper.grounded && this.jumper.vy > 140) {
+      let landedY = null;
+      // Check elevated platforms (one-way from above)
+      if (jm.vy >= 0) {
+        for (const pl of jm.platforms) {
+          const withinX = jm.x >= pl.x - 12 && jm.x <= pl.x + pl.w + 12;
+          if (withinX && prevY + 26 <= pl.y + 4 && jm.y + 26 >= pl.y) {
+            landedY = pl.y - 26;
+          }
+        }
+      }
+      if (jm.y >= 340) landedY = 340;
+
+      if (landedY !== null) {
+        if (!jm.grounded && jm.vy > 140) {
           const sq = p.squashAmount / 100;
-          this.jumper.scaleX = 1 + sq * 1.1;
-          this.jumper.scaleY = Math.max(0.58, 1 - sq * 0.9);
+          jm.scaleX = 1 + sq * 1.1;
+          jm.scaleY = Math.max(0.58, 1 - sq * 0.9);
           this.shakeMag = Math.max(this.shakeMag, p.cameraShake * 0.35);
           this.spawnParticles(
-            this.jumper.x,
-            364,
+            jm.x,
+            landedY + 24,
             Math.round(p.particleCount * 0.35),
             ['#cfc8ba', '#9c9588'],
             [30, 120],
@@ -304,31 +426,57 @@ export class JuiceEngine {
           );
           this.soundEvents.push({ type: 'land' });
         }
-        this.jumper.y = 340;
-        this.jumper.vy = 0;
-        this.jumper.grounded = true;
-        this.jumper.coyoteTimer = 0.11;
+        jm.y = landedY;
+        jm.vy = 0;
+        jm.grounded = true;
+        jm.coyoteTimer = 0.12;
+        if (jm.jumpBuffer > 0) this.tryExecuteJump();
       } else {
-        this.jumper.grounded = false;
-        this.jumper.coyoteTimer = Math.max(0, this.jumper.coyoteTimer - dt);
+        jm.grounded = false;
+        jm.coyoteTimer = Math.max(0, jm.coyoteTimer - dt);
       }
 
-      this.jumper.scaleX += (1 - this.jumper.scaleX) * Math.min(1, dt * 13);
-      this.jumper.scaleY += (1 - this.jumper.scaleY) * Math.min(1, dt * 13);
+      if (jm.jumpBuffer > 0) jm.jumpBuffer = Math.max(0, jm.jumpBuffer - dt);
+      jm.scaleX += (1 - jm.scaleX) * Math.min(1, dt * 13);
+      jm.scaleY += (1 - jm.scaleY) * Math.min(1, dt * 13);
 
-      if (p.trailAmount > 5 && (Math.abs(this.jumper.vx) > 40 || !this.jumper.grounded)) {
-        this.jumper.trail.push({ x: this.jumper.x, y: this.jumper.y, alpha: (p.trailAmount / 100) * 0.55 });
-        if (this.jumper.trail.length > 14) this.jumper.trail.shift();
+      // Coin pickups + respawn
+      for (const coin of jm.coins) {
+        if (coin.taken) {
+          coin.respawn -= dt;
+          if (coin.respawn <= 0) coin.taken = false;
+        } else if (Math.hypot(jm.x - coin.x, jm.y - coin.y) < 30) {
+          coin.taken = true;
+          coin.respawn = 3.2;
+          jm.coinsCollected += 1;
+          this.spawnParticles(coin.x, coin.y, Math.round(p.particleCount * 0.5), ['#ffe066', '#fff6c2'], [60, 180], 260);
+          this.addShockwave(coin.x, coin.y, 65, '#ffe066');
+          this.addPopup(coin.x, coin.y - 12, '+10', '#ffe066');
+          this.soundEvents.push({ type: 'coin', streak: jm.coinsCollected });
+        }
       }
-      for (let i = this.jumper.trail.length - 1; i >= 0; i--) {
-        this.jumper.trail[i].alpha -= dt * 1.8;
-        if (this.jumper.trail[i].alpha <= 0) this.jumper.trail.splice(i, 1);
+
+      if (p.trailAmount > 5 && (Math.abs(jm.vx) > 40 || !jm.grounded)) {
+        jm.trail.push({ x: jm.x, y: jm.y, alpha: (p.trailAmount / 100) * 0.55 });
+        if (jm.trail.length > 14) jm.trail.shift();
+      }
+      for (let i = jm.trail.length - 1; i >= 0; i--) {
+        jm.trail[i].alpha -= dt * 1.8;
+        if (jm.trail[i].alpha <= 0) jm.trail.splice(i, 1);
       }
     } else if (this.toy === 'anvil') {
       this.anvil.hammerAngle += (-1.1 - this.anvil.hammerAngle) * Math.min(1, dt * 10);
-      this.anvil.heat = Math.max(0.22, this.anvil.heat - dt * 0.11);
+      this.anvil.heat = Math.max(0.22, this.anvil.heat - dt * 0.14);
       this.anvil.ingotScaleX += (1 - this.anvil.ingotScaleX) * Math.min(1, dt * 14);
       this.anvil.ingotScaleY += (1 - this.anvil.ingotScaleY) * Math.min(1, dt * 14);
+    } else if (this.toy === 'chest') {
+      const targetLid = this.chest.open ? -1.25 : 0;
+      this.chest.lidAngle += (targetLid - this.chest.lidAngle) * Math.min(1, dt * 11);
+      this.chest.scaleX += (1 - this.chest.scaleX) * Math.min(1, dt * 13);
+      this.chest.scaleY += (1 - this.chest.scaleY) * Math.min(1, dt * 13);
+      if (this.chest.open) {
+        this.chest.relicY += (195 + Math.sin(this.time * 3.6) * 8 - this.chest.relicY) * Math.min(1, dt * 5);
+      }
     }
   }
 }
