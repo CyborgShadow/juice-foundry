@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Juice Foundry — Tactile Game-Feel Sandbox</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <h1>Juice Foundry</h1>
+          <p>Playtest-in-a-box for tuning hitstop, shake, squash, lighting flicker, and procedural foley in real time.</p>
+        </div>
+
+        <div class="top-actions">
+          <button id="btn-ab" class="ab-btn">JUICED — Press Tab for Raw</button>
+          <button id="btn-mute">Audio: On</button>
+          <button id="btn-copy">Copy Preset JSON</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="stage-col">
+          <div id="toy-tabs" class="toy-tabs"></div>
+
+          <div class="stage-frame">
+            <canvas id="stage" width="860" height="460"></canvas>
+          </div>
+
+          <div class="hint-bar">
+            <span id="toy-hint"></span>
+            <span>Tip: press <strong>Tab</strong> anytime to A/B compare Raw vs. Juiced.</span>
+          </div>
+
+          <div class="scope-card">
+            <div class="scope-head">
+              <span>Live Feel Telemetry</span>
+              <div class="legend">
+                <span class="lg-hit">■ Hitstop</span>
+                <span class="lg-shake">■ Shake</span>
+                <span class="lg-flash">■ Flash</span>
+              </div>
+            </div>
+            <canvas id="scope" width="820" height="56"></canvas>
+          </div>
+        </section>
+
+        <aside class="deck">
+          <div>
+            <h3>Presets</h3>
+            <div id="preset-row" class="preset-row"></div>
+          </div>
+
+          <div id="sliders-container" class="sliders-container"></div>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "juice-foundry",
+  "version": "1.0.0",
+  "description": "A playtest-in-a-box sandbox for tuning game feel, hitstop, camera shake, lighting flicker, squash-and-stretch, and procedural Web Audio foley in real time.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/engine.test.js"
+  },
+  "license": "MIT"
+}
